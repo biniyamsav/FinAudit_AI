@@ -165,21 +165,25 @@ async function uploadFiles(files){
     } catch(e){ docs.delete(tmp); const id=crypto.randomUUID(); docs.set(id,{id,name:f.name,status:"failed",reason:e.message}); renderDocs(); showBanner(e.message); }
   }
 }
-
 function pollDoc(docId){
   const start = Date.now();
   const timer = setInterval(async ()=>{
     if(Date.now()-start > 5*60*1000){ clearInterval(timer); timers.delete(docId); return; }
     try{
-      await fetch(API+`/api/v1/workspaces/${workspaceId}/documents/${docId}/content`);
-      const d = docs.get(docId); if(d){ d.status="ready"; renderDocs(); updateSend(); }
+      const r = await fetch(API+`/api/v1/workspaces/${workspaceId}/documents/${docId}/content`);
+      if(r.ok){
+        const d = docs.get(docId); if(d){ d.status="ready"; renderDocs(); updateSend(); }
+        clearInterval(timer); timers.delete(docId);
+        return;
+      }
+      let detail = "";
+      try{ detail = (await r.json()).detail || ""; }catch{}
+      if(r.status===409 && !detail.toLowerCase().includes("failed")) return;
+      const d = docs.get(docId);
+      if(d){ d.status="failed"; d.reason=detail||"Processing failed"; renderDocs(); updateSend(); }
       clearInterval(timer); timers.delete(docId);
     } catch(e){
-      const msg = e.message||"";
-      if(msg.toLowerCase().includes("processing")) return;
-      const d = docs.get(docId);
-      if(d && d.status!=="ready"){ d.status="failed"; d.reason=msg; renderDocs(); updateSend(); }
-      clearInterval(timer); timers.delete(docId);
+      // network error: keep polling
     }
   }, 2000);
   timers.set(docId, timer);
